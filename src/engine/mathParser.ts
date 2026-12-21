@@ -1,3 +1,5 @@
+import { latexToExpression } from './latexToExpr';
+
 export type AstNode =
   | { type: 'number'; value: number }
   | { type: 'constant'; name: 'pi' | 'e' }
@@ -463,7 +465,8 @@ export function astToLatex(node: AstNode): string {
 }
 
 export function parseMathExpression(raw: string): MathParseOutput {
-  const normalized = normalizeInput(raw);
+  const fromLatex = raw.includes('\\') || raw.includes('{') ? latexToExpression(raw) : raw;
+  const normalized = normalizeInput(fromLatex);
   if (!normalized) {
     return { ok: false, error: 'Hãy nhập công thức hàm số theo biến x (ví dụ: 0.5x hoặc sin(x))' };
   }

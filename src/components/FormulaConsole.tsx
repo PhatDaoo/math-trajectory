@@ -1,10 +1,10 @@
-import React, { useMemo, useRef } from 'react';
-import katex from 'katex';
+import React, { useRef } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   CornerDownLeft,
   Delete,
+  History,
   Lightbulb,
   RotateCcw,
   Sparkles,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { MathParseOutput } from '../engine/mathParser';
 import type { TrajectoryResult } from '../engine/types';
+import { MathInput, type MathInputHandle } from './MathInput';
 
 interface FormulaConsoleProps {
   expression: string;
@@ -20,6 +21,7 @@ interface FormulaConsoleProps {
   onReset: () => void;
   onHistoryPrev: () => void;
   onHistoryNext: () => void;
+  hasHistory?: boolean;
   parsed: MathParseOutput;
   trajectory: TrajectoryResult | null;
   isFiring: boolean;
@@ -32,29 +34,28 @@ interface FormulaConsoleProps {
 
 interface KeypadItem {
   label: string;
-  insert: string;
-  cursorOffset?: number;
+  latex: string;
   title?: string;
 }
 
 const KEYPAD_ITEMS: KeypadItem[] = [
-  { label: 'x', insert: 'x' },
-  { label: 'x²', insert: 'x^2' },
-  { label: '^', insert: '^' },
-  { label: '√', insert: 'sqrt()', cursorOffset: -1, title: 'Căn bậc hai' },
-  { label: 'π', insert: 'pi', title: 'Hằng số Pi (3.14159...)' },
-  { label: '/', insert: '/' },
-  { label: '( )', insert: '()', cursorOffset: -1 },
-  { label: 'sin', insert: 'sin()', cursorOffset: -1 },
-  { label: 'cos', insert: 'cos()', cursorOffset: -1 },
-  { label: 'abs', insert: 'abs()', cursorOffset: -1, title: 'Giá trị tuyệt đối |...|' },
-  { label: 'eˣ', insert: 'exp()', cursorOffset: -1, title: 'Hàm mũ e^x' },
+  { label: 'x', latex: 'x' },
+  { label: 'a/b', latex: '\\frac{#@}{#?}', title: 'Phân số xếp dọc (hoặc gõ /)' },
+  { label: 'x²', latex: 'x^{2}', title: 'Bình phương' },
+  { label: 'xⁿ', latex: '^{#0}', title: 'Số mũ (hoặc gõ ^)' },
+  { label: '√□', latex: '\\sqrt{#0}', title: 'Căn bậc hai (hoặc gõ sqrt)' },
+  { label: 'π', latex: '\\pi', title: 'Hằng số Pi (hoặc gõ pi)' },
+  { label: '|□|', latex: '\\left|#0\\right|', title: 'Giá trị tuyệt đối' },
+  { label: '( )', latex: '\\left(#0\\right)' },
+  { label: 'sin', latex: '\\sin\\left(#0\\right)' },
+  { label: 'cos', latex: '\\cos\\left(#0\\right)' },
+  { label: 'eˣ', latex: 'e^{#0}', title: 'Hàm mũ cơ số e' },
 ];
 
-const QUICK_TEMPLATES: { label: string; expr: string }[] = [
-  { label: 'Đường thẳng', expr: '0.5x' },
-  { label: 'Parabol', expr: '-0.125x^2 + x' },
-  { label: 'Sóng sin', expr: '2sin(pi*x/3)' },
+const QUICK_TEMPLATES: { label: string; latex: string }[] = [
+  { label: 'Đường thẳng', latex: '\\frac{1}{2}x' },
+  { label: 'Parabol', latex: '-\\frac{1}{8}x^{2}+x' },
+  { label: 'Sóng sin', latex: '2\\sin\\left(\\frac{\\pi x}{3}\\right)' },
 ];
 
 export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
@@ -64,6 +65,7 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
   onReset,
   onHistoryPrev,
   onHistoryNext,
+  hasHistory = false,
   parsed,
   trajectory,
   isFiring,
@@ -73,59 +75,7 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
   onToggleHint,
   maxArcLength,
 }) => {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  const katexHtml = useMemo(() => {
-    if (!parsed.ok) return null;
-    try {
-      return katex.renderToString(`y = ${parsed.latex}`, {
-        throwOnError: false,
-        displayMode: false,
-      });
-    } catch {
-      return null;
-    }
-  }, [parsed]);
-
-  const insertAtCursor = (snippet: string, cursorOffset = 0) => {
-    const el = inputRef.current;
-    if (!el) {
-      onChange(expression + snippet);
-      return;
-    }
-    const start = el.selectionStart ?? expression.length;
-    const end = el.selectionEnd ?? expression.length;
-    const next = expression.slice(0, start) + snippet + expression.slice(end);
-    onChange(next);
-    const nextPos = start + snippet.length + cursorOffset;
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(nextPos, nextPos);
-    });
-  };
-
-  const handleBackspace = () => {
-    const el = inputRef.current;
-    if (!el) {
-      onChange(expression.slice(0, -1));
-      return;
-    }
-    const start = el.selectionStart ?? expression.length;
-    const end = el.selectionEnd ?? expression.length;
-    if (start !== end) {
-      onChange(expression.slice(0, start) + expression.slice(end));
-      requestAnimationFrame(() => {
-        el.focus();
-        el.setSelectionRange(start, start);
-      });
-    } else if (start > 0) {
-      onChange(expression.slice(0, start - 1) + expression.slice(start));
-      requestAnimationFrame(() => {
-        el.focus();
-        el.setSelectionRange(start - 1, start - 1);
-      });
-    }
-  };
+  const mathInputRef = useRef<MathInputHandle | null>(null);
 
   const isEmpty = expression.trim().length === 0;
   const hasRealError = !isEmpty && (!parsed.ok || Boolean(trajectory && !trajectory.valid));
@@ -143,33 +93,25 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
       }}
     >
       <div className="mx-auto flex max-w-6xl flex-col gap-2.5">
-        {/* Top row: KaTeX rendered formula + Status badge + Arc-Length Budget */}
+        {/* Top row: Status badge + Arc-Length Budget */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex min-h-[28px] flex-wrap items-center gap-2.5">
-            {katexHtml ? (
-              <div
-                className="rounded-md border px-2.5 py-1"
-                style={{
-                  backgroundColor: 'var(--bg-chrome)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-                dangerouslySetInnerHTML={{ __html: katexHtml }}
-              />
-            ) : isEmpty ? (
+          <div className="flex min-h-[24px] flex-wrap items-center gap-2.5">
+            {isEmpty ? (
               <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Nhập công thức theo biến <span className="font-mono-math">x</span> (VD: <span className="font-mono-math">0.5x</span>, <span className="font-mono-math">-0.2x^2 + 1.6x</span>, <span className="font-mono-math">2sin(pi*x/3)</span>)
+                Gõ <span className="font-mono-math">/</span> tạo phân số,{' '}
+                <span className="font-mono-math">sqrt</span> tạo dấu căn,{' '}
+                <span className="font-mono-math">^</span> tạo số mũ,{' '}
+                <span className="font-mono-math">pi</span> thành π
               </span>
-            ) : (
+            ) : !parsed.ok ? (
               <span
                 className="flex items-center gap-1.5 font-medium"
                 style={{ color: 'var(--accent-danger)' }}
               >
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                {!parsed.ok ? parsed.error : 'Nhập công thức'}
+                {parsed.error}
               </span>
-            )}
-
-            {parsed.ok && trajectory && !trajectory.valid && trajectory.originError && (
+            ) : trajectory && !trajectory.valid && trajectory.originError ? (
               <span
                 className="flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-medium"
                 style={{
@@ -180,16 +122,14 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 {trajectory.originError}
               </span>
-            )}
-
-            {parsed.ok && trajectory?.valid && (
+            ) : (
               <span
                 className="flex items-center gap-1 font-mono-math"
                 style={{ color: 'var(--accent-success)' }}
               >
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                f(0) = {Number((trajectory.originY ?? 0).toFixed(2))}
-                {trajectory.hits.length > 0 && (
+                f(0) = {Number((trajectory?.originY ?? 0).toFixed(2))}
+                {trajectory && trajectory.hits.length > 0 && (
                   <span className="ml-1 font-sans font-semibold">
                     • Dự kiến trúng {trajectory.hits.length} mục tiêu
                   </span>
@@ -225,55 +165,51 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
           </div>
         </div>
 
-        {/* Middle row: Input + Fire CTA */}
+        {/* Middle row: Textbook MathField Input + Fire CTA */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div
-            className="flex flex-1 items-center rounded-xl border px-3 transition-colors"
+            className="flex min-h-[52px] flex-1 items-center rounded-xl border px-3 py-1 transition-colors"
             style={{
               backgroundColor: 'var(--bg-chrome)',
-              borderColor: hasRealError
-                ? 'var(--accent-danger)'
-                : 'var(--border-strong)',
+              borderColor: hasRealError ? 'var(--accent-danger)' : 'var(--border-strong)',
             }}
           >
-            <label
-              htmlFor="math-formula-input"
-              className="mr-2 select-none font-mono-math text-base font-bold"
+            <span
+              className="mr-2 select-none font-serif text-lg italic font-semibold"
               style={{ color: 'var(--accent-primary)' }}
             >
               y =
-            </label>
-            <input
-              ref={inputRef}
-              id="math-formula-input"
-              type="text"
-              value={expression}
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
+            </span>
+            <div className="flex-1 overflow-x-auto">
+              <MathInput
+                ref={mathInputRef}
+                value={expression}
+                onChange={onChange}
+                onEnter={() => {
                   if (canFire && !isFiring) onFire();
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  onHistoryPrev();
-                } else if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  onHistoryNext();
-                }
-              }}
-              placeholder="Ví dụ: -0.2x^2 + 1.6x hoặc 2sin(pi*x/3)"
-              autoComplete="off"
-              spellCheck={false}
-              className="h-11 flex-1 bg-transparent font-mono-math text-base outline-none"
-              style={{ color: 'var(--text-primary)' }}
-            />
+                }}
+                onHistoryPrev={onHistoryPrev}
+                onHistoryNext={onHistoryNext}
+              />
+            </div>
+
+            {hasHistory && (
+              <button
+                type="button"
+                onClick={onHistoryPrev}
+                aria-label="Gọi lại công thức vừa bắn"
+                title="Gọi lại công thức vừa bắn (Ctrl + ↑)"
+                className="flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:opacity-80"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <History className="h-4 w-4" />
+              </button>
+            )}
+
             {expression && (
               <button
                 type="button"
-                onClick={() => {
-                  onChange('');
-                  inputRef.current?.focus();
-                }}
+                onClick={() => mathInputRef.current?.clear()}
                 aria-label="Xóa công thức"
                 className="flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:opacity-80"
                 style={{ color: 'var(--text-muted)' }}
@@ -289,7 +225,7 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
                 type="button"
                 onClick={onToggleHint}
                 aria-pressed={showHint}
-                className="flex h-11 items-center gap-1.5 rounded-xl border px-3.5 text-sm font-medium transition-colors"
+                className="flex h-12 items-center gap-1.5 rounded-xl border px-3.5 text-sm font-medium transition-colors"
                 style={{
                   backgroundColor: showHint ? 'var(--bg-elevated-hover)' : 'var(--bg-elevated)',
                   borderColor: showHint ? 'var(--accent-primary)' : 'var(--border-subtle)',
@@ -306,7 +242,7 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
               onClick={onReset}
               aria-label="Chơi lại màn"
               title="Chơi lại màn hiện tại"
-              className="flex h-11 w-11 items-center justify-center rounded-xl border transition-colors"
+              className="flex h-12 w-12 items-center justify-center rounded-xl border transition-colors"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
@@ -320,7 +256,7 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
               type="button"
               onClick={onFire}
               disabled={!canFire || isFiring}
-              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold tracking-wide transition-all disabled:opacity-45 sm:flex-initial"
+              className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold tracking-wide transition-all disabled:opacity-45 sm:flex-initial"
               style={{
                 backgroundColor: 'var(--accent-primary)',
                 color: 'var(--accent-on-primary)',
@@ -350,7 +286,7 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
           </div>
         )}
 
-        {/* Bottom row: Quick Math Keypad + Templates */}
+        {/* Bottom row: Textbook Math Keypad + Templates */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {KEYPAD_ITEMS.map((item) => (
@@ -358,8 +294,9 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
                 key={item.label}
                 type="button"
                 title={item.title}
-                onClick={() => insertAtCursor(item.insert, item.cursorOffset ?? 0)}
-                className="flex h-9 min-w-[38px] items-center justify-center rounded-lg border px-2.5 font-mono-math text-xs font-semibold transition-colors hover:brightness-110"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => mathInputRef.current?.insertLatex(item.latex)}
+                className="flex h-9 min-w-[40px] items-center justify-center rounded-lg border px-2.5 font-mono-math text-xs font-semibold transition-colors hover:brightness-110"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
                   borderColor: 'var(--border-subtle)',
@@ -371,9 +308,10 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
             ))}
             <button
               type="button"
-              onClick={handleBackspace}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => mathInputRef.current?.backspace()}
               aria-label="Xóa lùi một ký tự"
-              className="flex h-9 min-w-[38px] items-center justify-center rounded-lg border px-2.5 transition-colors hover:brightness-110"
+              className="flex h-9 min-w-[40px] items-center justify-center rounded-lg border px-2.5 transition-colors hover:brightness-110"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border-subtle)',
@@ -393,8 +331,8 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
                 key={tpl.label}
                 type="button"
                 onClick={() => {
-                  onChange(tpl.expr);
-                  inputRef.current?.focus();
+                  onChange(tpl.latex);
+                  mathInputRef.current?.focus();
                 }}
                 className="h-8 rounded-lg border px-2.5 text-xs transition-colors hover:brightness-110"
                 style={{

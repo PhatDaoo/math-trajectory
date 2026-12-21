@@ -7,6 +7,7 @@ import {
   Grid2x2,
   ListOrdered,
   Palette,
+  Swords,
   Volume2,
   VolumeX,
   Wrench,
@@ -102,6 +103,23 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={mode === 'versus'}
+            onClick={() => onModeChange('versus')}
+            className="flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors"
+            style={{
+              backgroundColor:
+                mode === 'versus' ? 'var(--accent-primary)' : 'transparent',
+              color:
+                mode === 'versus'
+                  ? 'var(--accent-on-primary)'
+                  : 'var(--text-secondary)',
+            }}
+          >
+            <Swords className="h-3.5 w-3.5" />
+            <span>Đối kháng</span>
+          </button>
+          <button
+            type="button"
             aria-pressed={mode === 'sandbox'}
             onClick={() => onModeChange('sandbox')}
             className="flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors"
@@ -147,22 +165,24 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onTogglePreview}
-          aria-pressed={previewEnabled}
-          aria-label={previewEnabled ? 'Tắt đường dự đoán' : 'Bật đường dự đoán'}
-          title={previewEnabled ? 'Đang bật đường dự đoán (nhấp để tắt — chế độ thử thách)' : 'Đang tắt đường dự đoán (nhấp để bật)'}
-          className="flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors"
-          style={{
-            backgroundColor: 'var(--bg-elevated)',
-            borderColor: previewEnabled ? 'var(--accent-primary)' : 'var(--border-subtle)',
-            color: previewEnabled ? 'var(--accent-primary)' : 'var(--text-secondary)',
-          }}
-        >
-          {previewEnabled ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-          <span className="hidden md:inline">Dự đoán</span>
-        </button>
+        {mode !== 'versus' && (
+          <button
+            type="button"
+            onClick={onTogglePreview}
+            aria-pressed={previewEnabled}
+            aria-label={previewEnabled ? 'Tắt đường dự đoán' : 'Bật đường dự đoán'}
+            title={previewEnabled ? 'Đang bật đường dự đoán (nhấp để tắt — chế độ thử thách)' : 'Đang tắt đường dự đoán (nhấp để bật)'}
+            className="flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: previewEnabled ? 'var(--accent-primary)' : 'var(--border-subtle)',
+              color: previewEnabled ? 'var(--accent-primary)' : 'var(--text-secondary)',
+            }}
+          >
+            {previewEnabled ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+            <span className="hidden md:inline">Dự đoán</span>
+          </button>
+        )}
 
         <button
           type="button"

@@ -1,16 +1,25 @@
 import type {
+  CannonTarget,
   HitEvent,
   SamplePoint,
   StopReason,
   TargetState,
+  TrajectoryOrigin,
   TrajectoryResult,
   WallDef,
 } from './types';
 
 export interface SimulationBounds {
+  xMin?: number;
   xMax: number;
   yMin: number;
   yMax: number;
+}
+
+export interface TrajectoryOptions {
+  bounds?: SimulationBounds;
+  origin?: TrajectoryOrigin;
+  enemyCannon?: CannonTarget | null;
 }
 
 const ORIGIN_TOLERANCE = 0.35;
@@ -98,9 +107,23 @@ export function computeTrajectory(
   targets: TargetState[],
   walls: WallDef[],
   maxArcLength: number,
-  bounds: SimulationBounds = { xMax: 10.2, yMin: -4.6, yMax: 4.6 },
+  boundsOrOptions: SimulationBounds | TrajectoryOptions = { xMax: 10.2, yMin: -4.6, yMax: 4.6 },
 ): TrajectoryResult {
-  // Check f(0) (fallback to tiny epsilon for functions like sqrt(x) or sin(x)/x)
+  const isOptions =
+    'origin' in boundsOrOptions || 'bounds' in boundsOrOptions || 'enemyCannon' in boundsOrOptions;
+  const bounds: SimulationBounds = isOptions
+    ? (boundsOrOptions as TrajectoryOptions).bounds ?? { xMin: -6.4, xMax: 10.2, yMin: -4.6, yMax: 4.6 }
+    : (boundsOrOptions as SimulationBounds);
+  const origin: TrajectoryOrigin = isOptions
+    ? (boundsOrOptions as TrajectoryOptions).origin ?? { x: 0, y: 0, direction: 1 }
+    : { x: 0, y: 0, direction: 1 };
+  const enemyCannon: CannonTarget | null = isOptions
+    ? (boundsOrOptions as TrajectoryOptions).enemyCannon ?? null
+    : null;
+
+  const xMinBound = bounds.xMin ?? -1.2;
+
+  // Check f(0) in local forward distance u = 0
   let originY = evaluate(0);
   if (!Number.isFinite(originY)) {
     originY = evaluate(1e-5);
@@ -110,13 +133,14 @@ export function computeTrajectory(
     return {
       valid: false,
       originY: null,
-      originError: 'Hàm số không xác định tại gốc tọa độ x = 0',
+      originError: 'Hàm số không xác định tại vị trí pháo (x = 0)',
       points: [],
       totalArcLength: 0,
       maxArcLength,
       stopReason: 'invalid-origin',
       wallHitPoint: null,
       hits: [],
+      enemyHit: null,
     };
   }
 
@@ -126,53 +150,69 @@ export function computeTrajectory(
     return {
       valid: false,
       originY,
-      originError: `Đồ thị phải đi qua gốc O(0, 0) (hiện tại f(0) = ${rounded}, thử thêm "${suggestion}")`,
+      originError: `Đồ thị phải đi qua gốc pháo (hiện tại f(0) = ${rounded}, thử thêm "${suggestion}")`,
       points: [],
       totalArcLength: 0,
       maxArcLength,
       stopReason: 'invalid-origin',
       wallHitPoint: null,
       hits: [],
+      enemyHit: null,
     };
   }
 
-  const points: SamplePoint[] = [{ x: 0, y: originY, arcLength: 0 }];
+  const startWorldX = origin.x;
+  const startWorldY = origin.y + originY;
+
+  const points: SamplePoint[] = [{ x: startWorldX, y: startWorldY, arcLength: 0 }];
   const hits: HitEvent[] = [];
   const hitTargetIds = new Set<string>();
   const activeTargets = targets.filter((t) => t.hp > 0);
 
-  let currX = 0;
-  let currY = originY;
+  let currU = 0; // local forward distance from cannon (>= 0)
+  let currX = startWorldX;
+  let currY = startWorldY;
   let totalArc = 0;
   let stopReason: StopReason = 'bounds';
   let wallHitPoint: { x: number; y: number } | null = null;
+  let enemyHit: { x: number; y: number; arcLength: number } | null = null;
 
-  const baseDx = 0.025;
+  const maxU =
+    origin.direction === 1
+      ? Math.max(0, bounds.xMax - origin.x)
+      : Math.max(0, origin.x - xMinBound);
+
+  const baseDu = 0.025;
   const maxStepArc = 0.06;
   const maxIterations = 6000;
 
-  for (let iter = 0; iter < maxIterations && currX < bounds.xMax; iter++) {
-    let dx = Math.min(baseDx, bounds.xMax - currX);
-    let nextX = currX + dx;
-    let nextY = evaluate(nextX);
+  for (let iter = 0; iter < maxIterations && currU < maxU; iter++) {
+    let du = Math.min(baseDu, maxU - currU);
+    let nextU = currU + du;
+    let nextLocalY = evaluate(nextU);
 
-    if (!Number.isFinite(nextY)) {
+    if (!Number.isFinite(nextLocalY)) {
       stopReason = 'discontinuity';
       break;
     }
 
+    let nextX = origin.x + origin.direction * nextU;
+    let nextY = origin.y + nextLocalY;
+
     // Subdivide steep slopes so fast curves stay smooth and never tunnel through walls/targets
-    let segLen = Math.hypot(dx, nextY - currY);
-    if (segLen > maxStepArc && dx > 0.002) {
+    let segLen = Math.hypot(nextX - currX, nextY - currY);
+    if (segLen > maxStepArc && du > 0.002) {
       const sub = Math.min(12, Math.ceil(segLen / maxStepArc));
-      dx = dx / sub;
-      nextX = currX + dx;
-      nextY = evaluate(nextX);
-      if (!Number.isFinite(nextY)) {
+      du = du / sub;
+      nextU = currU + du;
+      nextLocalY = evaluate(nextU);
+      if (!Number.isFinite(nextLocalY)) {
         stopReason = 'discontinuity';
         break;
       }
-      segLen = Math.hypot(dx, nextY - currY);
+      nextX = origin.x + origin.direction * nextU;
+      nextY = origin.y + nextLocalY;
+      segLen = Math.hypot(nextX - currX, nextY - currY);
     }
 
     if (Math.abs(nextY - currY) > DISCONTINUITY_JUMP) {
@@ -184,13 +224,14 @@ export function computeTrajectory(
     let reachedArcLimit = false;
     if (totalArc + segLen >= maxArcLength) {
       const ratio = (maxArcLength - totalArc) / Math.max(segLen, 1e-9);
-      nextX = currX + dx * ratio;
+      nextU = currU + du * ratio;
+      nextX = currX + (nextX - currX) * ratio;
       nextY = currY + (nextY - currY) * ratio;
       segLen = maxArcLength - totalArc;
       reachedArcLimit = true;
     }
 
-    // Check wall collisions first — closest wall hit terminates trajectory
+    // Check wall collisions first
     let closestWall: { t: number; x: number; y: number } | null = null;
     for (const wall of walls) {
       const hit = segmentRectIntersection(currX, currY, nextX, nextY, wall);
@@ -199,9 +240,36 @@ export function computeTrajectory(
       }
     }
 
-    const endX = closestWall ? closestWall.x : nextX;
-    const endY = closestWall ? closestWall.y : nextY;
-    const actualSegLen = closestWall ? segLen * closestWall.t : segLen;
+    // Check enemy cannon hit (if closer than wall)
+    let enemyHitSeg: { t: number; x: number; y: number } | null = null;
+    if (enemyCannon) {
+      const hit = segmentCircleIntersection(
+        currX,
+        currY,
+        nextX,
+        nextY,
+        enemyCannon.x,
+        enemyCannon.y,
+        enemyCannon.radius,
+      );
+      if (hit && (!closestWall || hit.t <= closestWall.t)) {
+        enemyHitSeg = hit;
+      }
+    }
+
+    let endX = nextX;
+    let endY = nextY;
+    let actualSegLen = segLen;
+
+    if (enemyHitSeg) {
+      endX = enemyHitSeg.x;
+      endY = enemyHitSeg.y;
+      actualSegLen = segLen * enemyHitSeg.t;
+    } else if (closestWall) {
+      endX = closestWall.x;
+      endY = closestWall.y;
+      actualSegLen = segLen * closestWall.t;
+    }
 
     // Check target hits along the surviving segment [curr -> end]
     for (const target of activeTargets) {
@@ -229,6 +297,12 @@ export function computeTrajectory(
     totalArc += actualSegLen;
     points.push({ x: endX, y: endY, arcLength: totalArc });
 
+    if (enemyHitSeg) {
+      stopReason = 'enemy-cannon';
+      enemyHit = { x: endX, y: endY, arcLength: totalArc };
+      break;
+    }
+
     if (closestWall) {
       stopReason = 'wall';
       wallHitPoint = { x: endX, y: endY };
@@ -245,6 +319,7 @@ export function computeTrajectory(
       break;
     }
 
+    currU = nextU;
     currX = endX;
     currY = endY;
   }
@@ -259,6 +334,7 @@ export function computeTrajectory(
     stopReason,
     wallHitPoint,
     hits,
+    enemyHit,
   };
 }
 

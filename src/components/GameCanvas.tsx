@@ -6,6 +6,8 @@ import type {
   TargetState,
   ThemeMode,
   TrajectoryResult,
+  VersusPlayerId,
+  VersusPlayerState,
   WallDef,
 } from '../engine/types';
 
@@ -16,6 +18,8 @@ export interface ActiveShot {
   speed: number; // world units per second
   triggeredHitIds: Set<string>;
   wallImpactPlayed: boolean;
+  enemyHitPlayed?: boolean;
+  shooterId?: VersusPlayerId;
 }
 
 interface Particle {
@@ -36,18 +40,19 @@ interface GameCanvasProps {
   walls: WallDef[];
   preview: TrajectoryResult | null;
   previewEnabled: boolean;
+  previewArcFraction?: number; // 1.0 = full curve, 0.25 = partial fading preview for Versus
   activeShot: ActiveShot | null;
   lastTrail: TrajectoryResult | null;
+  versusPlayers?: [VersusPlayerState, VersusPlayerState];
+  activeVersusPlayerId?: VersusPlayerId;
   sandboxTool: SandboxTool;
   snapToGrid: boolean;
   onCanvasAction?: (worldX: number, worldY: number) => void;
   onShotProgress?: (dt: number) => void;
 }
 
-const WORLD_X_MIN = -0.8;
-const WORLD_X_MAX = 10.2;
-const WORLD_Y_MIN = -4.2;
-const WORLD_Y_MAX = 4.2;
+const DEFAULT_WORLD = { xMin: -0.8, xMax: 10.2, yMin: -4.2, yMax: 4.2 };
+const VERSUS_WORLD = { xMin: -6.2, xMax: 6.2, yMin: -4.2, yMax: 4.2 };
 
 const PALETTES = {
   chalkboard: {
@@ -57,21 +62,25 @@ const PALETTES = {
     axis: 'rgba(241, 245, 242, 0.72)',
     axisLabel: '#A6BEB3',
     preview: '#FACC15',
-    previewMuted: 'rgba(250, 204, 21, 0.45)',
     beam: '#38BDF8',
+    beamP2: '#FB7185',
     beamGlow: 'rgba(56, 189, 248, 0.45)',
+    beamGlowP2: 'rgba(251, 113, 133, 0.45)',
     lastTrail: 'rgba(56, 189, 248, 0.22)',
     cannon: '#38BDF8',
+    cannonP2: '#FB7185',
     cannonFill: '#0D1915',
     target: '#F87171',
     targetFill: 'rgba(248, 113, 113, 0.22)',
+    gold: '#FACC15',
+    goldFill: 'rgba(250, 204, 21, 0.24)',
     armor: '#C084FC',
     armorFill: 'rgba(192, 132, 252, 0.24)',
     hitRing: '#34D399',
     wallFill: 'rgba(100, 116, 139, 0.28)',
     wallStroke: '#94A3B8',
     wallHatch: 'rgba(148, 163, 184, 0.35)',
-    badgeBg: 'rgba(13, 25, 21, 0.86)',
+    badgeBg: 'rgba(13, 25, 21, 0.88)',
     badgeText: '#F1F5F2',
     crosshair: 'rgba(241, 245, 242, 0.3)',
   },
@@ -82,14 +91,18 @@ const PALETTES = {
     axis: '#1E293B',
     axisLabel: '#475569',
     preview: '#1D4ED8',
-    previewMuted: 'rgba(29, 78, 216, 0.45)',
-    beam: '#EA580C',
-    beamGlow: 'rgba(234, 88, 12, 0.35)',
+    beam: '#0284C7',
+    beamP2: '#DC2626',
+    beamGlow: 'rgba(2, 132, 199, 0.35)',
+    beamGlowP2: 'rgba(220, 38, 38, 0.35)',
     lastTrail: 'rgba(234, 88, 12, 0.20)',
     cannon: '#1D4ED8',
+    cannonP2: '#DC2626',
     cannonFill: '#FFFFFF',
     target: '#DC2626',
     targetFill: 'rgba(220, 38, 38, 0.14)',
+    gold: '#D97706',
+    goldFill: 'rgba(217, 119, 6, 0.18)',
     armor: '#7C3AED',
     armorFill: 'rgba(124, 58, 237, 0.16)',
     hitRing: '#059669',
@@ -109,8 +122,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   walls,
   preview,
   previewEnabled,
+  previewArcFraction = 1,
   activeShot,
   lastTrail,
+  versusPlayers,
+  activeVersusPlayerId = 1,
   sandboxTool,
   snapToGrid,
   onCanvasAction,
@@ -122,7 +138,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const prevHpMapRef = useRef<Map<string, number>>(new Map());
   const [hoverCoord, setHoverCoord] = useState<{ x: number; y: number } | null>(null);
 
-  // Keep latest props in ref for smooth 60fps loop without recreating rAF
   const stateRef = useRef({
     theme,
     mode,
@@ -130,8 +145,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     walls,
     preview,
     previewEnabled,
+    previewArcFraction,
     activeShot,
     lastTrail,
+    versusPlayers,
+    activeVersusPlayerId,
     hoverCoord,
     sandboxTool,
     snapToGrid,
@@ -145,8 +163,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     walls,
     preview,
     previewEnabled,
+    previewArcFraction,
     activeShot,
     lastTrail,
+    versusPlayers,
+    activeVersusPlayerId,
     hoverCoord,
     sandboxTool,
     snapToGrid,
@@ -165,7 +186,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const prevHp = prevMap.get(t.id);
       if (prevHp !== undefined && t.hp < prevHp && !reducedMotion) {
         const count = t.hp === 0 ? 18 : 10;
-        const color = t.hp === 0 ? pal.hitRing : pal.armor;
+        const color =
+          (t.points ?? 0) >= 3 ? pal.gold : t.hp === 0 ? pal.hitRing : pal.armor;
         for (let i = 0; i < count; i++) {
           const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
           const speed = 1.2 + Math.random() * 2.6;
@@ -185,23 +207,24 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   }, [targets, theme]);
 
-  // Compute uniform pixel-per-unit transform keeping 1:1 aspect ratio so circles stay round
-  const getTransform = (width: number, height: number) => {
-    const padX = 36;
-    const padY = 28;
+  const getTransform = (width: number, height: number, currentMode: GameMode) => {
+    const wb = currentMode === 'versus' ? VERSUS_WORLD : DEFAULT_WORLD;
+    const padX = 32;
+    const padY = 26;
     const availW = Math.max(100, width - padX * 2);
     const availH = Math.max(100, height - padY * 2);
-    const worldW = WORLD_X_MAX - WORLD_X_MIN;
-    const worldH = WORLD_Y_MAX - WORLD_Y_MIN;
+    const worldW = wb.xMax - wb.xMin;
+    const worldH = wb.yMax - wb.yMin;
     const scale = Math.min(availW / worldW, availH / worldH);
 
     const usedW = worldW * scale;
     const usedH = worldH * scale;
-    const offsetX = (width - usedW) / 2 - WORLD_X_MIN * scale;
-    const offsetY = (height - usedH) / 2 + WORLD_Y_MAX * scale;
+    const offsetX = (width - usedW) / 2 - wb.xMin * scale;
+    const offsetY = (height - usedH) / 2 + wb.yMax * scale;
 
     return {
       scale,
+      wb,
       toScreenX: (wx: number) => offsetX + wx * scale,
       toScreenY: (wy: number) => offsetY - wy * scale,
       toWorldX: (sx: number) => (sx - offsetX) / scale,
@@ -242,19 +265,18 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           const W = rect.width;
           const H = rect.height;
           const pal = PALETTES[s.theme];
-          const tr = getTransform(W, H);
+          const tr = getTransform(W, H, s.mode);
 
-          // 1. Background fill
+          // 1. Background
           ctx.fillStyle = pal.bg;
           ctx.fillRect(0, 0, W, H);
 
-          // 2. Grid lines (0.5 minor, 1.0 major)
+          // 2. Grid lines
           const minGX = Math.floor(tr.toWorldX(0));
           const maxGX = Math.ceil(tr.toWorldX(W));
           const minGY = Math.floor(tr.toWorldY(H));
           const maxGY = Math.ceil(tr.toWorldY(0));
 
-          // Minor 0.5 grid
           ctx.beginPath();
           ctx.strokeStyle = pal.gridMinor;
           ctx.lineWidth = 1;
@@ -272,7 +294,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           }
           ctx.stroke();
 
-          // Major 1.0 grid
           ctx.beginPath();
           ctx.strokeStyle = pal.gridMajor;
           ctx.lineWidth = 1;
@@ -321,7 +342,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           ctx.fillStyle = pal.axisLabel;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
-          for (let gx = Math.max(-1, minGX); gx <= Math.min(10, maxGX); gx++) {
+          const xTickMin = s.mode === 'versus' ? -6 : -1;
+          const xTickMax = s.mode === 'versus' ? 6 : 10;
+          for (let gx = Math.max(xTickMin, minGX); gx <= Math.min(xTickMax, maxGX); gx++) {
             if (gx === 0) continue;
             const sx = tr.toScreenX(gx);
             if (sx > 18 && sx < W - 26) {
@@ -349,7 +372,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           ctx.textBaseline = 'top';
           ctx.fillText('y', ox + 9, 10);
 
-          // 4. Walls (hatched blueprint rectangles)
+          // 4. Walls
           for (const w of s.walls) {
             const x1 = tr.toScreenX(w.x);
             const y1 = tr.toScreenY(w.y + w.height);
@@ -360,7 +383,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             ctx.fillStyle = pal.wallFill;
             ctx.fillRect(x1, y1, pw, ph);
 
-            // Diagonal hatching clipped to wall
             ctx.beginPath();
             ctx.rect(x1, y1, pw, ph);
             ctx.clip();
@@ -395,40 +417,72 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             ctx.restore();
           }
 
-          // 6. Live Preview Trajectory (dashed curve)
+          // 6. Live Preview Trajectory (full in Campaign/Sandbox, 25% fading in Versus)
           const predictedHitIds = new Set<string>();
+          const isPartialPreview = s.previewArcFraction < 0.99;
+
           if (s.previewEnabled && s.preview && s.preview.valid && s.preview.points.length > 1) {
-            for (const h of s.preview.hits) predictedHitIds.add(h.targetId);
+            const previewArcCap = isPartialPreview
+              ? Math.min(s.preview.totalArcLength, s.preview.maxArcLength * s.previewArcFraction)
+              : s.preview.totalArcLength;
+
+            if (!isPartialPreview) {
+              for (const h of s.preview.hits) predictedHitIds.add(h.targetId);
+            }
 
             ctx.save();
-            ctx.strokeStyle = pal.preview;
-            ctx.lineWidth = 2.4;
-            ctx.setLineDash([7, 6]);
             ctx.lineCap = 'round';
-            ctx.beginPath();
-            s.preview.points.forEach((pt, idx) => {
-              const sx = tr.toScreenX(pt.x);
-              const sy = tr.toScreenY(pt.y);
-              if (idx === 0) ctx.moveTo(sx, sy);
-              else ctx.lineTo(sx, sy);
-            });
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            // Mark stop point if hit wall or arc-limit
-            const endPt = s.preview.points[s.preview.points.length - 1];
-            if (s.preview.stopReason === 'wall' || s.preview.stopReason === 'arc-limit') {
-              const ex = tr.toScreenX(endPt.x);
-              const ey = tr.toScreenY(endPt.y);
-              ctx.strokeStyle =
-                s.preview.stopReason === 'wall' ? pal.target : pal.preview;
-              ctx.lineWidth = 2;
+            if (isPartialPreview) {
+              // Draw segmented fading dashed curve for 25% Gunny-style preview
+              const pts = s.preview.points;
+              ctx.lineWidth = 2.6;
+              for (let i = 1; i < pts.length; i++) {
+                const a = pts[i - 1];
+                const b = pts[i];
+                if (a.arcLength > previewArcCap) break;
+                const progress = a.arcLength / Math.max(previewArcCap, 0.001);
+                const alpha = Math.max(0.06, 1 - progress * 0.92);
+                ctx.globalAlpha = alpha;
+                ctx.strokeStyle =
+                  s.mode === 'versus' && s.activeVersusPlayerId === 2
+                    ? pal.cannonP2
+                    : pal.preview;
+                ctx.setLineDash([6, 5]);
+                ctx.beginPath();
+                ctx.moveTo(tr.toScreenX(a.x), tr.toScreenY(a.y));
+                ctx.lineTo(tr.toScreenX(b.x), tr.toScreenY(b.y));
+                ctx.stroke();
+              }
+              ctx.setLineDash([]);
+              ctx.globalAlpha = 1;
+            } else {
+              ctx.strokeStyle = pal.preview;
+              ctx.lineWidth = 2.4;
+              ctx.setLineDash([7, 6]);
               ctx.beginPath();
-              ctx.moveTo(ex - 5, ey - 5);
-              ctx.lineTo(ex + 5, ey + 5);
-              ctx.moveTo(ex + 5, ey - 5);
-              ctx.lineTo(ex - 5, ey + 5);
+              s.preview.points.forEach((pt, idx) => {
+                const sx = tr.toScreenX(pt.x);
+                const sy = tr.toScreenY(pt.y);
+                if (idx === 0) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+              });
               ctx.stroke();
+              ctx.setLineDash([]);
+
+              const endPt = s.preview.points[s.preview.points.length - 1];
+              if (s.preview.stopReason === 'wall' || s.preview.stopReason === 'arc-limit') {
+                const ex = tr.toScreenX(endPt.x);
+                const ey = tr.toScreenY(endPt.y);
+                ctx.strokeStyle =
+                  s.preview.stopReason === 'wall' ? pal.target : pal.preview;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(ex - 5, ey - 5);
+                ctx.lineTo(ex + 5, ey + 5);
+                ctx.moveTo(ex + 5, ey - 5);
+                ctx.lineTo(ex - 5, ey + 5);
+                ctx.stroke();
+              }
             }
             ctx.restore();
           }
@@ -440,10 +494,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const sy = tr.toScreenY(t.y);
             const sr = t.radius * tr.scale;
             const isArmored = t.hp > 1;
-            const strokeColor = isArmored ? pal.armor : pal.target;
-            const fillColor = isArmored ? pal.armorFill : pal.targetFill;
+            const isGold = s.mode === 'versus' && (t.points ?? 1) >= 3;
+            const strokeColor = isGold ? pal.gold : isArmored ? pal.armor : pal.target;
+            const fillColor = isGold ? pal.goldFill : isArmored ? pal.armorFill : pal.targetFill;
 
-            // Predicted hit halo
             if (predictedHitIds.has(t.id)) {
               ctx.save();
               ctx.strokeStyle = pal.hitRing;
@@ -455,56 +509,60 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               ctx.restore();
             }
 
-            // Target body (geometric bullseye / diamond-circle)
             ctx.save();
             ctx.fillStyle = fillColor;
             ctx.strokeStyle = strokeColor;
-            ctx.lineWidth = isArmored ? 3 : 2.2;
+            ctx.lineWidth = isArmored || isGold ? 2.8 : 2.2;
             ctx.beginPath();
             ctx.arc(sx, sy, sr, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
 
-            // Inner reticle
-            ctx.beginPath();
-            ctx.arc(sx, sy, sr * 0.42, 0, Math.PI * 2);
-            ctx.stroke();
-
-            // Outer hexagon ring for armored targets (HP = 2)
-            if (isArmored) {
+            if (s.mode === 'versus' && t.points) {
+              ctx.fillStyle = strokeColor;
+              ctx.font = '700 12px "JetBrains Mono", monospace';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(`+${t.points}`, sx, sy + 0.5);
+            } else {
               ctx.beginPath();
-              for (let i = 0; i < 6; i++) {
-                const a = (Math.PI / 3) * i - Math.PI / 6;
-                const px = sx + Math.cos(a) * (sr + 3);
-                const py = sy + Math.sin(a) * (sr + 3);
-                if (i === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-              }
-              ctx.closePath();
+              ctx.arc(sx, sy, sr * 0.42, 0, Math.PI * 2);
               ctx.stroke();
+
+              if (isArmored) {
+                ctx.beginPath();
+                for (let i = 0; i < 6; i++) {
+                  const a = (Math.PI / 3) * i - Math.PI / 6;
+                  const px = sx + Math.cos(a) * (sr + 3);
+                  const py = sy + Math.sin(a) * (sr + 3);
+                  if (i === 0) ctx.moveTo(px, py);
+                  else ctx.lineTo(px, py);
+                }
+                ctx.closePath();
+                ctx.stroke();
+              }
+
+              const label = `(${Number(t.x.toFixed(2))}, ${Number(t.y.toFixed(2))})${isArmored ? ' ×2' : ''}`;
+              ctx.font = '600 11px "JetBrains Mono", monospace';
+              const textW = ctx.measureText(label).width;
+              const pillW = textW + 10;
+              const pillH = 18;
+              const pillX = sx - pillW / 2;
+              const pillY = sy + sr + 7;
+
+              ctx.fillStyle = pal.badgeBg;
+              ctx.beginPath();
+              ctx.roundRect(pillX, pillY, pillW, pillH, 5);
+              ctx.fill();
+              ctx.strokeStyle = strokeColor;
+              ctx.lineWidth = 1;
+              ctx.stroke();
+
+              ctx.fillStyle = pal.badgeText;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(label, sx, pillY + pillH / 2 + 0.5);
             }
-
-            // Coordinate label pill beneath target
-            const label = `(${Number(t.x.toFixed(2))}, ${Number(t.y.toFixed(2))})${isArmored ? ' ×2' : ''}`;
-            ctx.font = '600 11px "JetBrains Mono", monospace';
-            const textW = ctx.measureText(label).width;
-            const pillW = textW + 10;
-            const pillH = 18;
-            const pillX = sx - pillW / 2;
-            const pillY = sy + sr + 7;
-
-            ctx.fillStyle = pal.badgeBg;
-            ctx.beginPath();
-            ctx.roundRect(pillX, pillY, pillW, pillH, 5);
-            ctx.fill();
-            ctx.strokeStyle = strokeColor;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            ctx.fillStyle = pal.badgeText;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(label, sx, pillY + pillH / 2 + 0.5);
             ctx.restore();
           }
 
@@ -513,12 +571,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             const pts = s.activeShot.trajectory.points;
             const curArc = s.activeShot.currentArc;
             const head = sampleAtArcLength(pts, curArc);
+            const isP2 = s.activeShot.shooterId === 2;
+            const beamCol = isP2 ? pal.beamP2 : pal.beam;
+            const glowCol = isP2 ? pal.beamGlowP2 : pal.beamGlow;
 
             ctx.save();
-            ctx.strokeStyle = pal.beam;
+            ctx.strokeStyle = beamCol;
             ctx.lineWidth = 3.2;
             ctx.lineCap = 'round';
-            ctx.shadowColor = pal.beamGlow;
+            ctx.shadowColor = glowCol;
             ctx.shadowBlur = 10;
             ctx.beginPath();
             let started = false;
@@ -536,34 +597,94 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             ctx.lineTo(tr.toScreenX(head.x), tr.toScreenY(head.y));
             ctx.stroke();
 
-            // Projectile orb
             const hx = tr.toScreenX(head.x);
             const hy = tr.toScreenY(head.y);
             ctx.fillStyle = '#FFFFFF';
             ctx.beginPath();
             ctx.arc(hx, hy, 5.5, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = pal.beam;
+            ctx.strokeStyle = beamCol;
             ctx.lineWidth = 2.5;
             ctx.stroke();
             ctx.restore();
           }
 
-          // 9. Origin Launcher O(0, 0)
-          ctx.save();
-          ctx.fillStyle = pal.cannonFill;
-          ctx.strokeStyle = pal.cannon;
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(ox, oy, 11, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          // 9. Cannons (Single Origin in Campaign/Sandbox OR Dual Opposing Cannons in Versus)
+          if (s.mode === 'versus' && s.versusPlayers) {
+            for (const p of s.versusPlayers) {
+              const cx = tr.toScreenX(p.x);
+              const cy = tr.toScreenY(p.y);
+              const col = p.id === 1 ? pal.cannon : pal.cannonP2;
+              const isActive = p.id === s.activeVersusPlayerId;
 
-          ctx.fillStyle = pal.cannon;
-          ctx.beginPath();
-          ctx.arc(ox, oy, 4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+              ctx.save();
+              if (isActive) {
+                ctx.strokeStyle = col;
+                ctx.globalAlpha = 0.4;
+                ctx.lineWidth = 2;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.globalAlpha = 1;
+              }
+
+              // Cannon body
+              ctx.fillStyle = pal.cannonFill;
+              ctx.strokeStyle = col;
+              ctx.lineWidth = 2.8;
+              ctx.beginPath();
+              ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+
+              // Barrel pointer
+              ctx.strokeStyle = col;
+              ctx.lineWidth = 3.5;
+              ctx.beginPath();
+              ctx.moveTo(cx, cy);
+              ctx.lineTo(cx + p.direction * 16, cy);
+              ctx.stroke();
+
+              ctx.fillStyle = col;
+              ctx.beginPath();
+              ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+              ctx.fill();
+
+              // Name pill above cannon
+              ctx.font = '700 11px "JetBrains Mono", monospace';
+              ctx.fillStyle = pal.badgeBg;
+              const tag = p.id === 1 ? 'P1' : p.isBot ? 'BOT' : 'P2';
+              const tw = ctx.measureText(tag).width + 10;
+              ctx.beginPath();
+              ctx.roundRect(cx - tw / 2, cy - 34, tw, 17, 4);
+              ctx.fill();
+              ctx.strokeStyle = col;
+              ctx.lineWidth = 1;
+              ctx.stroke();
+              ctx.fillStyle = col;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(tag, cx, cy - 25.5);
+              ctx.restore();
+            }
+          } else {
+            ctx.save();
+            ctx.fillStyle = pal.cannonFill;
+            ctx.strokeStyle = pal.cannon;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(ox, oy, 11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = pal.cannon;
+            ctx.beginPath();
+            ctx.arc(ox, oy, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
 
           // 10. Chalk Particles
           const parts = particlesRef.current;
@@ -635,7 +756,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const tr = getTransform(rect.width, rect.height);
+    const tr = getTransform(rect.width, rect.height, mode);
     let wx = tr.toWorldX(e.clientX - rect.left);
     let wy = tr.toWorldY(e.clientY - rect.top);
     if (mode === 'sandbox' && snapToGrid) {
@@ -647,6 +768,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
     return { x: wx, y: wy };
   };
+
+  const activeVersusCannon = versusPlayers?.find((p) => p.id === activeVersusPlayerId);
+  const localForwardDist =
+    mode === 'versus' && hoverCoord && activeVersusCannon
+      ? (hoverCoord.x - activeVersusCannon.x) * activeVersusCannon.direction
+      : null;
 
   return (
     <div
@@ -666,7 +793,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         aria-label="Bảng tọa độ Oxy hiển thị mục tiêu và đồ thị hàm số"
       />
 
-      {/* Live cursor coordinate readout */}
       {hoverCoord && (
         <div
           className="pointer-events-none absolute bottom-3 right-3 rounded-lg border px-2.5 py-1 text-xs font-mono-math shadow-sm"
@@ -676,7 +802,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             color: 'var(--text-secondary)',
           }}
         >
-          ({hoverCoord.x.toFixed(2)}, {hoverCoord.y.toFixed(2)})
+          {localForwardDist !== null
+            ? `d = ${localForwardDist.toFixed(1)}, y = ${hoverCoord.y.toFixed(1)}`
+            : `(${hoverCoord.x.toFixed(2)}, ${hoverCoord.y.toFixed(2)})`}
         </div>
       )}
     </div>

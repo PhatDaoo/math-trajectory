@@ -1,5 +1,5 @@
 export type ThemeMode = 'chalkboard' | 'paper';
-export type GameMode = 'campaign' | 'sandbox';
+export type GameMode = 'campaign' | 'versus' | 'sandbox';
 export type SandboxTool = 'target' | 'armored' | 'wall' | 'eraser';
 
 export interface TargetDef {
@@ -8,6 +8,7 @@ export interface TargetDef {
   y: number;
   radius?: number;
   hp: number;
+  points?: number; // used in Versus mode (+1, +2, +3)
 }
 
 export interface TargetState extends TargetDef {
@@ -56,7 +57,25 @@ export interface HitEvent {
   arcLength: number;
 }
 
-export type StopReason = 'bounds' | 'arc-limit' | 'wall' | 'discontinuity' | 'invalid-origin';
+export type StopReason =
+  | 'bounds'
+  | 'arc-limit'
+  | 'wall'
+  | 'enemy-cannon'
+  | 'discontinuity'
+  | 'invalid-origin';
+
+export interface TrajectoryOrigin {
+  x: number;
+  y: number;
+  direction: 1 | -1; // 1 = shoot right (+x), -1 = shoot left (-x)
+}
+
+export interface CannonTarget {
+  x: number;
+  y: number;
+  radius: number;
+}
 
 export interface TrajectoryResult {
   valid: boolean;
@@ -68,4 +87,32 @@ export interface TrajectoryResult {
   stopReason: StopReason;
   wallHitPoint: { x: number; y: number } | null;
   hits: HitEvent[];
+  enemyHit: { x: number; y: number; arcLength: number } | null;
+}
+
+// ================= VERSUS MODE TYPES =================
+
+export type VersusOpponent = 'local' | 'bot-easy' | 'bot-medium' | 'bot-hard';
+export type VersusRuleset = 'duel' | 'bounty';
+export type VersusPlayerId = 1 | 2;
+export type FunctionCardId = 'linear' | 'parabola' | 'sine' | 'abs';
+
+export interface VersusPlayerState {
+  id: VersusPlayerId;
+  name: string;
+  isBot: boolean;
+  x: number;
+  y: number;
+  direction: 1 | -1;
+  hp: number;
+  maxHp: number;
+  score: number;
+  shotsTaken: number;
+}
+
+export interface VersusConfig {
+  opponent: VersusOpponent;
+  ruleset: VersusRuleset;
+  turnSeconds: number; // 0 = unlimited, 15, 20
+  arenaIndex: number;
 }
