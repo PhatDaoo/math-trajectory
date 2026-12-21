@@ -1,0 +1,119 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+:root,
+[data-theme="chalkboard"] {
+  --bg-chrome: #0d1915;
+  --bg-surface: #13231d;
+  --bg-elevated: #1a3028;
+  --bg-elevated-hover: #223d33;
+  --bg-canvas: #14241e;
+  --border-subtle: #264237;
+  --border-strong: #355c4d;
+  --text-primary: #f1f5f2;
+  --text-secondary: #a6beb3;
+  --text-muted: #759486;
+  --accent-primary: #facc15;
+  --accent-primary-hover: #fde047;
+  --accent-on-primary: #0d1915;
+  --accent-cyan: #38bdf8;
+  --accent-success: #34d399;
+  --accent-danger: #f87171;
+  --accent-armor: #c084fc;
+  --ring-focus: #facc15;
+  --shadow-panel: 0 8px 28px rgba(0, 0, 0, 0.36);
+}
+
+[data-theme="paper"] {
+  --bg-chrome: #e7e3d7;
+  --bg-surface: #f4f1e8;
+  --bg-elevated: #ffffff;
+  --bg-elevated-hover: #eef2ff;
+  --bg-canvas: #f9f7f1;
+  --border-subtle: #d4cfc0;
+  --border-strong: #b8b19e;
+  --text-primary: #16202a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent-primary: #1d4ed8;
+  --accent-primary-hover: #1e40af;
+  --accent-on-primary: #ffffff;
+  --accent-cyan: #ea580c;
+  --accent-success: #059669;
+  --accent-danger: #dc2626;
+  --accent-armor: #7c3aed;
+  --ring-focus: #1d4ed8;
+  --shadow-panel: 0 8px 24px rgba(22, 32, 42, 0.1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-chrome);
+  color: var(--text-primary);
+  font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-math {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* KaTeX sizing & theme color inheritance */
+.katex-display {
+  margin: 0 !important;
+}
+
+.katex {
+  font-size: 1.05em;
+  color: var(--text-primary);
+}
+
+/* Accessible focus ring across all interactive elements */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--ring-focus);
+  outline-offset: 2px;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-chrome);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
