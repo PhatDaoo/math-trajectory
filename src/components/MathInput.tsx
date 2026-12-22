@@ -7,6 +7,7 @@ export interface MathInputHandle {
   insertLatex: (latex: string) => void;
   backspace: () => void;
   clear: () => void;
+  toggleKeyboard: () => void;
 }
 
 interface MathInputProps {
@@ -63,6 +64,19 @@ export const MathInput = forwardRef<MathInputHandle, MathInputProps>(
         mf.focus();
         callbacksRef.current.onChange('');
       },
+      toggleKeyboard: () => {
+        const mf = mfRef.current;
+        if (!mf) return;
+        mf.focus();
+        const kbd = window.mathVirtualKeyboard;
+        if (kbd) {
+          if (kbd.visible) {
+            kbd.hide();
+          } else {
+            kbd.show();
+          }
+        }
+      },
     }));
 
     // Configure MathLive element once on mount
@@ -70,10 +84,16 @@ export const MathInput = forwardRef<MathInputHandle, MathInputProps>(
       const mf = mfRef.current;
       if (!mf) return;
 
-      mf.mathVirtualKeyboardPolicy = 'manual';
+      // 'auto' shows MathLive's touch-friendly math keyboard on mobile/tablet automatically,
+      // while staying unobtrusive on desktop until toggled manually.
+      mf.mathVirtualKeyboardPolicy = 'auto';
       mf.smartFence = true;
       mf.smartSuperscript = true;
       mf.removeExtraneousParentheses = false;
+
+      if (window.mathVirtualKeyboard) {
+        window.mathVirtualKeyboard.layouts = ['numeric', 'symbols', 'alphabetic'];
+      }
       mf.inlineShortcuts = {
         ...mf.inlineShortcuts,
         pi: '\\pi',
@@ -92,6 +112,22 @@ export const MathInput = forwardRef<MathInputHandle, MathInputProps>(
         callbacksRef.current.onChange(mf.value);
       };
 
+      const handleChange = () => {
+        // Triggered when user presses Return/Enter on MathLive's mobile virtual keyboard
+        callbacksRef.current.onEnter?.();
+      };
+
+      const handleFocus = () => {
+        // Explicitly show math virtual keyboard on coarse-pointer (mobile/tablet) devices
+        if (
+          typeof window !== 'undefined' &&
+          window.matchMedia('(pointer: coarse)').matches &&
+          window.mathVirtualKeyboard
+        ) {
+          window.mathVirtualKeyboard.show();
+        }
+      };
+
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
@@ -106,9 +142,13 @@ export const MathInput = forwardRef<MathInputHandle, MathInputProps>(
       };
 
       mf.addEventListener('input', handleInput);
+      mf.addEventListener('change', handleChange);
+      mf.addEventListener('focus', handleFocus);
       mf.addEventListener('keydown', handleKeyDown);
       return () => {
         mf.removeEventListener('input', handleInput);
+        mf.removeEventListener('change', handleChange);
+        mf.removeEventListener('focus', handleFocus);
         mf.removeEventListener('keydown', handleKeyDown);
       };
     }, []);
@@ -126,7 +166,7 @@ export const MathInput = forwardRef<MathInputHandle, MathInputProps>(
       <math-field
         ref={mfRef}
         aria-label={ariaLabel}
-        math-virtual-keyboard-policy="manual"
+        math-virtual-keyboard-policy="auto"
         placeholder={placeholder}
         readonly={disabled || undefined}
         className="math-textbook-field"

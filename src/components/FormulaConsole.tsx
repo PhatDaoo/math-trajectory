@@ -5,6 +5,7 @@ import {
   CornerDownLeft,
   Delete,
   History,
+  Keyboard,
   Lightbulb,
   RotateCcw,
   Sparkles,
@@ -192,6 +193,18 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
                 onHistoryNext={onHistoryNext}
               />
             </div>
+
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => mathInputRef.current?.toggleKeyboard()}
+              aria-label="Mở hoặc đóng bàn phím toán học đầy đủ"
+              title="Bật / Tắt bàn phím toán học (số 0-9, phân số, căn, hàm...)"
+              className="flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:opacity-80"
+              style={{ color: 'var(--accent-primary)' }}
+            >
+              <Keyboard className="h-4 w-4" />
+            </button>
 
             {hasHistory && (
               <button

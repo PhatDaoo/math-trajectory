@@ -93,6 +93,7 @@ math-field.math-textbook-field {
   --contains-highlight-background-color: rgba(56, 189, 248, 0.14);
   --placeholder-color: var(--text-muted);
   --placeholder-opacity: 0.7;
+  --keyboard-zindex: 60;
 }
 
 math-field.math-textbook-field::part(virtual-keyboard-toggle),

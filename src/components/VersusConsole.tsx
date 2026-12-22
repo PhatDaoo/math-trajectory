@@ -339,6 +339,17 @@ export const VersusConsole: React.FC<VersusConsoleProps> = ({
                     placeholder="Gõ hàm Pro (+25% tầm bay)..."
                   />
                 </div>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => mathInputRef.current?.toggleKeyboard()}
+                  aria-label="Mở hoặc đóng bàn phím toán học"
+                  title="Bật / Tắt bàn phím toán học"
+                  className="flex h-8 w-8 items-center justify-center rounded-md"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
+                  <Keyboard className="h-4 w-4" />
+                </button>
                 {proExpression && (
                   <button
                     type="button"
