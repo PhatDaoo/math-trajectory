@@ -542,7 +542,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 ctx.stroke();
               }
 
-              const label = `(${Number(t.x.toFixed(2))}, ${Number(t.y.toFixed(2))})${isArmored ? ' ×2' : ''}`;
+              const label = `(${Number(t.x.toFixed(2))}, ${Number(t.y.toFixed(2))})${isArmored ? ` ×${t.hp}` : ''}`;
               ctx.font = '600 11px "JetBrains Mono", monospace';
               const textW = ctx.measureText(label).width;
               const pillW = textW + 10;
