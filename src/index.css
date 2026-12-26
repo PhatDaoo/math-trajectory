@@ -54,12 +54,23 @@ html,
 body,
 #root {
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   background-color: var(--bg-chrome);
   color: var(--text-primary);
   font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
+/* Prevent iOS Safari auto-zoom when focusing inputs/selects (< 16px triggers zoom) */
+input,
+select,
+textarea {
+  font-size: max(16px, 1em);
 }
 
 .font-mono-math {
@@ -83,6 +94,7 @@ math-field.math-textbook-field {
   min-height: 40px;
   padding: 4px 2px;
   font-size: 1.25rem;
+  touch-action: manipulation;
   background: transparent;
   color: var(--text-primary);
   border: none;
