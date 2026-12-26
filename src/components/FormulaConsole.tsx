@@ -31,6 +31,7 @@ interface FormulaConsoleProps {
   showHint: boolean;
   onToggleHint?: () => void;
   maxArcLength: number;
+  virtualKeyboardOpen?: boolean;
 }
 
 interface KeypadItem {
@@ -75,6 +76,7 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
   showHint,
   onToggleHint,
   maxArcLength,
+  virtualKeyboardOpen = false,
 }) => {
   const mathInputRef = useRef<MathInputHandle | null>(null);
 
@@ -299,66 +301,68 @@ export const FormulaConsole: React.FC<FormulaConsoleProps> = ({
           </div>
         )}
 
-        {/* Bottom row: Textbook Math Keypad + Templates */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {KEYPAD_ITEMS.map((item) => (
+        {/* Bottom row: Textbook Math Keypad + Templates (auto-hidden when MathLive full touch keyboard is open to maximize canvas space) */}
+        {!virtualKeyboardOpen && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {KEYPAD_ITEMS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  title={item.title}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => mathInputRef.current?.insertLatex(item.latex)}
+                  className="flex h-9 min-w-[40px] items-center justify-center rounded-lg border px-2.5 font-mono-math text-xs font-semibold transition-colors hover:brightness-110"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
               <button
-                key={item.label}
                 type="button"
-                title={item.title}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => mathInputRef.current?.insertLatex(item.latex)}
-                className="flex h-9 min-w-[40px] items-center justify-center rounded-lg border px-2.5 font-mono-math text-xs font-semibold transition-colors hover:brightness-110"
+                onClick={() => mathInputRef.current?.backspace()}
+                aria-label="Xóa lùi một ký tự"
+                className="flex h-9 min-w-[40px] items-center justify-center rounded-lg border px-2.5 transition-colors hover:brightness-110"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => mathInputRef.current?.backspace()}
-              aria-label="Xóa lùi một ký tự"
-              className="flex h-9 min-w-[40px] items-center justify-center rounded-lg border px-2.5 transition-colors hover:brightness-110"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <Delete className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="hidden items-center gap-1.5 lg:flex">
-            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              Mẫu nhanh:
-            </span>
-            {QUICK_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.label}
-                type="button"
-                onClick={() => {
-                  onChange(tpl.latex);
-                  mathInputRef.current?.focus();
-                }}
-                className="h-8 rounded-lg border px-2.5 text-xs transition-colors hover:brightness-110"
-                style={{
-                  backgroundColor: 'var(--bg-chrome)',
                   borderColor: 'var(--border-subtle)',
                   color: 'var(--text-secondary)',
                 }}
               >
-                {tpl.label}
+                <Delete className="h-4 w-4" />
               </button>
-            ))}
+            </div>
+
+            <div className="hidden items-center gap-1.5 lg:flex">
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Mẫu nhanh:
+              </span>
+              {QUICK_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.label}
+                  type="button"
+                  onClick={() => {
+                    onChange(tpl.latex);
+                    mathInputRef.current?.focus();
+                  }}
+                  className="h-8 rounded-lg border px-2.5 text-xs transition-colors hover:brightness-110"
+                  style={{
+                    backgroundColor: 'var(--bg-chrome)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </section>
   );

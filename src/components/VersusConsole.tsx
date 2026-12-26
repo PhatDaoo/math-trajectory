@@ -35,6 +35,7 @@ interface VersusConsoleProps {
   botThinking: boolean;
   lastBotLatex: string | null;
   maxArcLength: number;
+  virtualKeyboardOpen?: boolean;
 }
 
 const PRO_KEYPAD = [
@@ -66,6 +67,7 @@ export const VersusConsole: React.FC<VersusConsoleProps> = ({
   botThinking,
   lastBotLatex,
   maxArcLength,
+  virtualKeyboardOpen = false,
 }) => {
   const mathInputRef = useRef<MathInputHandle | null>(null);
   const currentCard = getCardById(selectedCard);
@@ -378,38 +380,40 @@ export const VersusConsole: React.FC<VersusConsoleProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {PRO_KEYPAD.map((k) => (
+            {!virtualKeyboardOpen && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {PRO_KEYPAD.map((k) => (
+                  <button
+                    key={k.label}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => mathInputRef.current?.insertLatex(k.latex)}
+                    className="flex h-8 min-w-[38px] items-center justify-center rounded-lg border px-2 font-mono-math text-xs font-semibold"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {k.label}
+                  </button>
+                ))}
                 <button
-                  key={k.label}
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => mathInputRef.current?.insertLatex(k.latex)}
-                  className="flex h-8 min-w-[38px] items-center justify-center rounded-lg border px-2 font-mono-math text-xs font-semibold"
+                  onClick={() => mathInputRef.current?.backspace()}
+                  aria-label="Xóa lùi"
+                  className="flex h-8 min-w-[38px] items-center justify-center rounded-lg border px-2"
                   style={{
                     backgroundColor: 'var(--bg-elevated)',
                     borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-primary)',
+                    color: 'var(--text-secondary)',
                   }}
                 >
-                  {k.label}
+                  <Delete className="h-3.5 w-3.5" />
                 </button>
-              ))}
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => mathInputRef.current?.backspace()}
-                aria-label="Xóa lùi"
-                className="flex h-8 min-w-[38px] items-center justify-center rounded-lg border px-2"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <Delete className="h-3.5 w-3.5" />
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         )}
       </div>

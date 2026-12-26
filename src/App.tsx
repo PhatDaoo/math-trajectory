@@ -157,6 +157,29 @@ export default function App() {
   const [lastTrail, setLastTrail] = useState<TrajectoryResult | null>(null);
   const shotCounterRef = useRef(0);
 
+  // Track MathLive virtual keyboard height so the formula console lifts cleanly above it on mobile/iPad
+  const [vkHeight, setVkHeight] = useState(0);
+
+  useEffect(() => {
+    const kbd = window.mathVirtualKeyboard;
+    if (!kbd) return;
+
+    const updateHeight = () => {
+      const h = kbd.visible ? Math.ceil(kbd.boundingRect?.height ?? 0) : 0;
+      setVkHeight(h);
+    };
+
+    updateHeight();
+    kbd.addEventListener('geometrychange', updateHeight);
+    kbd.addEventListener('virtual-keyboard-toggle', updateHeight);
+    window.addEventListener('resize', updateHeight);
+    return () => {
+      kbd.removeEventListener('geometrychange', updateHeight);
+      kbd.removeEventListener('virtual-keyboard-toggle', updateHeight);
+      window.removeEventListener('resize', updateHeight);
+    };
+  }, []);
+
   // Sync theme to DOM and sound to engine, persist settings
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', persisted.theme);
@@ -719,7 +742,10 @@ export default function App() {
   const nextLevel = CAMPAIGN_LEVELS.find((l) => l.id === currentLevel.id + 1);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div
+      className="flex h-full flex-col overflow-hidden"
+      style={{ paddingBottom: vkHeight > 0 ? `${vkHeight}px` : undefined }}
+    >
       <HeaderBar
         mode={mode}
         onModeChange={(nextMode) => {
@@ -1084,6 +1110,7 @@ export default function App() {
           botThinking={botThinking}
           lastBotLatex={lastBotLatex}
           maxArcLength={activeMaxArc}
+          virtualKeyboardOpen={vkHeight > 0}
         />
       ) : (
         <FormulaConsole
@@ -1124,6 +1151,7 @@ export default function App() {
           showHint={showHint}
           onToggleHint={mode === 'campaign' ? () => setShowHint((v) => !v) : undefined}
           maxArcLength={activeMaxArc}
+          virtualKeyboardOpen={vkHeight > 0}
         />
       )}
 
